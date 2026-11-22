@@ -57,7 +57,8 @@ download = "Method-Reader-macOS.dmg"
 # describes exactly what the download does. Move source_ref to each new tag once published.
 source = "screepub"
 # 2026-11-21: the launch film, its poster and share card (five files) were copied in by hand
-# from method-reader 1b978c2 (#167), ahead of the next tag. The next tag sync brings them anyway.
+# from method-reader 1b978c2 (#167), and the copy edits from d19f9d0 (#168), ahead of the next
+# tag. The next tag sync brings them anyway.
 source_ref = "tag:v1.2.2"
 accent = ["#7052BA", "#B49CF0"]
 
