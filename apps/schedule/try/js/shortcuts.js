@@ -55,6 +55,7 @@ export const SHORTCUTS = [
   { id: 'file.review_conflicts', label: 'Review the conflicts merges settled, kept with the file', scope: 'menu' },
   { id: 'file.export', label: 'Export a report as a spreadsheet (.xlsx) or CSV', keys: 'mod+e', scope: 'app' },
   { id: 'file.export_budget', label: 'Export the day counts for a budget', scope: 'menu' },
+  { id: 'file.export_calendar', label: 'Export the shoot days and call times as a calendar (.ics)', scope: 'menu' },
   { id: 'file.print', label: 'Print the board (Board tab) or the report on the Reports tab', keys: 'mod+p', scope: 'app' },
   { id: 'file.save_pdf', label: 'Save the board (Board tab) or the report on the Reports tab as a PDF', scope: 'menu' },
   { id: 'file.close', label: 'Close this window (asks about unsaved changes)', keys: 'mod+w', scope: 'app' },
@@ -142,7 +143,11 @@ export const SHORTCUTS = [
   { id: 'plan.locks', label: "Lock the schedule and see each actor's drift since", scope: 'menu' },
   { id: 'plan.pin', label: 'Keep the selected scenes in place when suggesting an order', scope: 'menu' },
   { id: 'plan.unpin', label: 'Let the selected scenes move when suggesting an order', scope: 'menu' },
-  { id: 'plan.suggest', label: "Suggest an order for the selection's sub-board, with before and after counts", scope: 'menu' },
+  { id: 'plan.export_order', label: 'Export the scenes for an AI tool, a spreadsheet or a person to put in order', scope: 'menu' },
+  { id: 'plan.import_order', label: 'Import a strip order, shown before it is applied', scope: 'menu' },
+  { id: 'plan.export_breakdown', label: 'Export the scenes for an AI tool or a person to break down, with the script', scope: 'menu' },
+  { id: 'plan.import_breakdown', label: 'Import a breakdown, shown before anything is added', scope: 'menu' },
+  { id: 'plan.suggest', label: "Auto-schedule: suggest an order for the selection's sub-board, with before and after counts", scope: 'menu' },
 
   // The board (click, Shift-click and Command-click or Ctrl-click select; drag to move)
   { id: 'board.previous', label: 'Select the strip above', keys: 'up', scope: 'board' },
@@ -169,7 +174,7 @@ export const SHORTCUTS = [
   { id: 'help.report_bug', label: 'Open a new bug report in the browser, with the version filled in', scope: 'menu' },
   { id: 'help.licenses', label: 'Read the licenses and the third-party notices', scope: 'menu' },
   { id: 'help.suite', label: 'Open methodproduction.com, the Method Production Suite', scope: 'menu' },
-  { id: 'help.check_updates', label: 'Check now for a newer version (macOS)', scope: 'menu' },
+  { id: 'help.check_updates', label: 'Check now for a newer version', scope: 'menu' },
   { id: 'help.auto_updates', label: 'Check for a newer version now and then, on its own (on unless turned off)', scope: 'menu' },
 
   // Keys a pane answers itself (listed for the shortcut sheet)

@@ -27,7 +27,7 @@ import { settingsDialog } from './settings.js';
 import { createElements } from './elements.js';
 import { createCalendar } from './calendar.js';
 import { createReports, EXPORTABLE } from './reports.js';
-import { exportReport, exportBudget } from './export.js';
+import { exportReport, exportBudget, exportCalendar } from './export.js';
 import { whatChanged, mergeChanges, reviewConflicts, initMergeWaiting, resumeMerge } from './diffmerge.js';
 import { createFind } from './find.js';
 import { createConflicts } from './conflicts.js';
@@ -1044,6 +1044,9 @@ const elements = createElements($('elements'), {
   manageTypes: () => openRedFlagTypes(),
   setFlag: (element, flag) => command(invoke('set_red_flag', { element, flag }), () => elementsShown),
   deleteFlag: (flag) => command(invoke('delete_red_flag', { flag }), () => elementsShown),
+  available: (element) => invoke('available_dates', { element }),
+  previewAvailable: (element, text) => invoke('preview_available', { element, text }),
+  setAvailable: (element, text) => command(invoke('set_available', { element, text }), () => elementsShown),
 });
 
 // ---------------------------------------------------------------------------
@@ -1438,11 +1441,14 @@ function stripText(row) {
 
 /** Set when the page answered a cut, copy or paste event (the context menu checks it). */
 let clipHandled = false;
+/** When the middle button was last let go, with no key pressed since. */
+let middleClick = -Infinity;
 
 function onClipboard(e) {
   const what = e.type;
   if (!canClip(what)) return;
   e.preventDefault();
+  if (what === 'paste' && performance.now() - middleClick < 500) return;
   clipHandled = true;
   const area = clipArea();
   if (what === 'paste') {
@@ -1515,6 +1521,20 @@ function pasteElements() {
   apply(invoke('paste_elements', { sheet: d.id }));
 }
 
+// Linux pastes the text last selected on a middle click. Here any paste puts in the strips or
+// elements last copied, wherever the selection is, so one could change the schedule unmeant.
+// Cancelling the button's release stops it (cancelling the click doesn't); a text field keeps
+// it. One that comes anyway, before a key is pressed, isn't for the schedule.
+document.addEventListener(
+  'mouseup',
+  (e) => {
+    if (e.button !== 1) return;
+    middleClick = performance.now();
+    if (!isTextField(e.target)) e.preventDefault();
+  },
+  true,
+);
+document.addEventListener('keydown', () => (middleClick = -Infinity), true);
 document.addEventListener('copy', onClipboard);
 document.addEventListener('cut', onClipboard);
 document.addEventListener('paste', onClipboard);
@@ -1980,6 +2000,7 @@ const COMMANDS = {
   'file.import_script': () => apply(invoke('import_script')),
   'file.export': () => exportReport(state.tab === 'reports' ? EXPORTABLE[reports.kind()] || null : null, say, state.subBoard, whereText()),
   'file.export_budget': () => exportBudget(say, state.subBoard),
+  'file.export_calendar': () => exportCalendar(say, state.subBoard, whereText()),
   'file.print': () => printReport(false),
   'file.save_pdf': () => printReport(true),
   'file.what_changed': () => whatChanged('file', say, null, (h) => goToHit(h, { keepFocus: false })),
@@ -2090,6 +2111,10 @@ Object.assign(
       return row && row.list !== null && row.list !== undefined ? row.list : shownSub().id;
     },
     selected: () => state.selected,
+    hasScenes: (sub) => {
+      const sb = state.view.board.sub_boards.find((x) => x.id === sub);
+      return !!sb && sb.len > 0;
+    },
     scenes: () => pickedRows().filter((r) => r.kind === 'scene').map((r) => r.id),
   }),
 );
