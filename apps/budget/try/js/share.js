@@ -73,6 +73,8 @@ const st = {
 const FLASH_MS = 1600;
 // How long the cursor rests on a cell before the others are told.
 const CELL_WAIT_MS = 120;
+// The most selected cells sent (method_sync::MOST_SELECTED): more go as none.
+export const MOST_SELECTED = 500;
 // What stops Follow: anything this person does.
 const FOLLOW_STOPS = ['keydown', 'mousedown', 'wheel', 'touchstart'];
 
@@ -116,8 +118,8 @@ function statusArrived(p) {
     renderBar(ctx.view());
     decorateShare(ctx.view());
     followOn(p.status);
-    // Someone moving their cursor doesn't redraw the panel under this person.
-    const panelText = JSON.stringify({ ...p.status, people: p.status.people.map((q) => ({ ...q, cell: !!q.cell })), me: null });
+    // Someone moving their cursor or selection doesn't redraw the panel under this person.
+    const panelText = JSON.stringify({ ...p.status, people: p.status.people.map((q) => ({ ...q, cell: !!q.cell, selection: null })), me: null });
     if (st.panel && panelText !== st.panelText) drawPanel();
     st.panelText = panelText;
   }
@@ -620,9 +622,22 @@ function requestRows(s) {
     for (const r of list) {
       const what = r.codes_text ? t('share.requests.asks_about', { name: r.name, codes: r.codes_text }) : t('share.requests.asks', { name: r.name });
       const allow = el('button', { class: 'btn btn-primary', text: t('share.requests.allow'), title: t('share.requests.allow_tip', { name: r.name, role: r.role_text }), attrs: { type: 'button' } });
-      allow.addEventListener('click', () => run(allow, 'share_allow_request', { actor: r.actor, at: r.at, only: false }, t('share.role_saved', { name: r.name })));
+      // A request with something to check asks once more before it gives anything.
+      const toCheck = r.name_taken || r.new_here || r.removed || r.no_key;
+      const allowAfterCheck = async (button, only) => {
+        if (toCheck) {
+          const yes = await confirmDialog({
+            title: t('share.requests.check_title', { name: r.name }),
+            message: r.code ? t('share.requests.check_message', { name: r.name, code: r.code }) : t('share.requests.check_message_no_key', { name: r.name }),
+            confirmText: t('share.requests.allow'),
+          });
+          if (!yes) return;
+        }
+        run(button, 'share_allow_request', { actor: r.actor, at: r.at, only }, t('share.role_saved', { name: r.name }));
+      };
+      allow.addEventListener('click', () => allowAfterCheck(allow, false));
       const only = r.only ? el('button', { class: 'btn', text: t('share.requests.allow_only', { codes: r.codes_text }), attrs: { type: 'button' } }) : null;
-      if (only) only.addEventListener('click', () => run(only, 'share_allow_request', { actor: r.actor, at: r.at, only: true }, t('share.role_saved', { name: r.name })));
+      if (only) only.addEventListener('click', () => allowAfterCheck(only, true));
       const decline = el('button', { class: 'btn', text: t('share.requests.decline'), title: t('share.requests.decline_tip'), attrs: { type: 'button' } });
       decline.addEventListener('click', () => run(decline, 'share_decline_request', { actor: r.actor, at: r.at }, null));
       out.push(el(
@@ -630,6 +645,13 @@ function requestRows(s) {
         { class: 'share-request', attrs: { role: 'group', 'aria-label': what } },
         el('div', {}, el('span', { class: `share-avatar ${colorClass(r.color)}`, text: initialsOf(r.name), attrs: { 'aria-hidden': 'true' } }), el('span', { class: 'share-person-name', text: what })),
         el('div', { class: 'share-muted', text: t('share.requests.gives', { role: r.role_text, time: localTime(r.at) }) }),
+        r.code ? el('div', { class: 'share-muted', text: t('share.requests.code', { code: r.code }) }) : null,
+        // Names come from each computer's own heartbeat: something to check
+        // when the name is also another person's, or the computer is new.
+        r.name_taken ? el('div', { class: 'share-request-warn', text: t('share.requests.name_taken', { name: r.name }) }) : null,
+        r.new_here ? el('div', { class: 'share-request-warn', text: t('share.requests.new_here') }) : null,
+        r.removed ? el('div', { class: 'share-request-warn', text: t('share.requests.removed', { name: r.name }) }) : null,
+        r.no_key ? el('div', { class: 'share-request-warn', text: t('share.requests.no_key') }) : null,
         r.note ? el('div', { class: 'share-request-note', text: r.note }) : null,
         el('div', { class: 'share-panel-actions' }, allow, only, decline),
       ));
@@ -642,6 +664,7 @@ function requestRows(s) {
     out.push(
       el('h4', { class: 'share-panel-sub', text: t('share.requests.yours') }),
       el('p', { class: 'share-muted', text: r.codes_text ? t('share.requests.yours_text_about', { name: s.ask_name, time: localTime(r.at), codes: r.codes_text }) : t('share.requests.yours_text', { name: s.ask_name, time: localTime(r.at) }) }),
+      el('p', { class: 'share-muted', text: t('share.requests.your_code', { code: r.code, name: s.ask_name }) }),
       el('div', { class: 'share-panel-actions' }, withdraw),
     );
   } else if (s.can_ask) {
@@ -767,26 +790,37 @@ function stopFollowing(say) {
   if (say && ctx) ctx.toast(t('share.stopped_following', { name: was.name }));
 }
 
+/**
+ * What a new status means while following `f` ({ actor, doc, at }) in
+ * budget `doc`: 'stop' (another budget, live mode off, the person gone or
+ * their link ended), 'stay' (no cell, the same cell, or a dialog open), or
+ * { go: cell, at } to move there. Pure, for the tests.
+ */
+export function followStep(f, status, doc, modalOpen = false) {
+  if (doc !== f.doc || !status || !status.live_on) return 'stop';
+  const people = Array.isArray(status.people) ? status.people : [];
+  const p = people.find((q) => q.actor === f.actor);
+  // Gone, or their link ended (they quit, turned it off or dropped).
+  if (!p || !p.linked) return 'stop';
+  // No cell: on something the grid can't name, or gone. Stay until they say more.
+  if (!p.cell) return 'stay';
+  const at = JSON.stringify(p.cell);
+  if (at === f.at || modalOpen) return 'stay';
+  return { go: p.cell, at };
+}
+
 /** A new status while following: go where they went. A link that ended stops it. */
 function followOn(status) {
   const f = st.following;
   if (!f) return;
-  if (ctx.doc() !== f.doc || !status.live_on) {
+  const step = followStep(f, status, ctx.doc(), isModalOpen());
+  if (step === 'stop') {
     stopFollowing(true);
     return;
   }
-  const p = status.people.find((q) => q.actor === f.actor);
-  // Gone, or their link ended (they quit, turned it off or dropped).
-  if (!p || !p.linked) {
-    stopFollowing(true);
-    return;
-  }
-  // No cell: on something the grid can't name, or gone. Stay until they say more.
-  if (!p.cell) return;
-  const at = JSON.stringify(p.cell);
-  if (at === f.at || isModalOpen()) return;
-  f.at = at;
-  goToCell(p.cell);
+  if (step === 'stay') return;
+  f.at = step.at;
+  goToCell(step.go);
 }
 
 /** An ISO 8601 UTC time as the local clock shows it. */
@@ -814,17 +848,22 @@ export function reportPlace(view) {
   }, 300);
 }
 
-/** The cell this person is on, kept here and sent on only over a live link. */
-export function reportCell(place) {
+/**
+ * The cell this person is on and the other cells they have selected (places,
+ * as placeOfCell gives them), kept here and sent on only over a live link.
+ */
+export function reportCell(place, selected = []) {
   if (!ctx || !ctx.view() || !ctx.view().shared) return;
-  const cell = place ? { kind: place.kind, key: String(place.key), parent: place.parent || null, field: place.field || null } : null;
+  const bare = (p) => ({ kind: p.kind, key: String(p.key), parent: p.parent || null, field: p.field || null });
+  const cell = place ? bare(place) : null;
+  const selection = selected.length <= MOST_SELECTED ? selected.map(bare) : [];
   const doc = ctx.doc();
-  const text = JSON.stringify([doc, cell]);
+  const text = JSON.stringify([doc, cell, selection]);
   if (text === st.cellSent) return;
   st.cellSent = text;
   clearTimeout(st.cellTimer);
   st.cellTimer = setTimeout(() => {
-    ctx.invoke('share_cell', { doc, cell }).catch(() => {});
+    ctx.invoke('share_cell', { doc, cell, selection }).catch(() => {});
   }, CELL_WAIT_MS);
 }
 
@@ -881,8 +920,9 @@ export function decorateShare(view) {
   const s = current();
   const grid = ctx.grid();
   if (!s || !grid) return;
-  for (const n of grid.table.querySelectorAll('.share-here, .share-conflict-badge, .share-cell')) n.remove();
+  for (const n of grid.table.querySelectorAll('.share-here, .share-conflict-badge, .share-cell, .share-sel')) n.remove();
   for (const td of grid.table.querySelectorAll('.share-cell-at')) td.classList.remove('share-cell-at');
+  for (const td of grid.table.querySelectorAll('.share-sel-at')) td.classList.remove('share-sel-at');
   for (const td of grid.table.querySelectorAll('.share-conflict')) td.classList.remove('share-conflict');
   // People in categories and accounts (folder mode: account level only).
   const level = ctx.level();
@@ -895,6 +935,18 @@ export function decorateShare(view) {
     const td = grid.cellFor(at.key, 'name');
     if (!td || td.classList.contains('editing')) continue;
     td.append(el('span', { class: `share-here ${colorClass(p.color)}`, text: p.initials, title: personTitle(p), attrs: { 'aria-label': personTitle(p) } }));
+  }
+  // The cells each person on a live link has selected: a light tint in their
+  // color under their cursor's outline. The first person's tint wins a cell.
+  for (const p of s.people) {
+    for (const place of Array.isArray(p.selection) ? p.selection : []) {
+      const at = ctx.rowKeyFor(place);
+      if (!at || !at.col) continue;
+      const td = grid.cellFor(at.key, at.col);
+      if (!td || td.classList.contains('editing') || td.classList.contains('share-sel-at')) continue;
+      td.classList.add('share-sel-at');
+      td.append(el('span', { class: `share-sel ${colorClass(p.color)}`, attrs: { 'aria-hidden': 'true' } }));
+    }
   }
   // The cell each person on a live link is on. Not in a cell being typed in:
   // nothing of theirs ever goes inside what I'm typing.
@@ -1253,6 +1305,8 @@ function sharedDialog(title, setup) {
       const colors = colorPicker(me.color, (c) => { me.color = c; });
       const people = el('div', { class: 'share-people-list share-people-dialog' });
       if (s.me) people.append(personRow({ ...s.me, name: t('share.name_you', { name: s.me.name }) }, s));
+      // The code of this computer's key, for whoever confirms it (decisions.md, entry 103).
+      if (s.me && s.me.key_code) people.append(el('p', { class: 'share-muted', text: t('share.my_code', { code: s.me.key_code }) }));
       for (const p of s.people) {
         people.append(personRow(p, s));
         const picker = s.can_set_roles ? rolePicker(p, s, setup, error) : null;
@@ -1459,7 +1513,45 @@ function rolePicker(p, s, setup, error) {
       go.focus();
     });
   }
-  return el('div', { class: 'share-role-row' }, el('label', { class: 'share-line-label', text: t('share.may_change'), attrs: { for: id } }), select, set, remove, cats, first, confirmRemove);
+  // Confirm key (decisions.md, entry 103): a role from before roles were
+  // tied to keys is tied once the owner has checked the key's code with the
+  // person; their own app shows the code of the key their computer holds.
+  const needsKey = !p.removed && !p.key_tied && p.role !== 'owner' && p.role !== 'read_only';
+  const confirmKey = needsKey && p.key_code ? el('button', { class: 'btn btn-quiet', text: t('share.confirm_key'), attrs: { type: 'button', 'aria-label': t('share.confirm_key_label', { name: p.name }) } }) : null;
+  const keyBox = el('div', { class: 'share-first-role', attrs: { role: 'group', 'aria-label': t('share.confirm_key_label', { name: p.name }) } });
+  keyBox.hidden = true;
+  const noKey = needsKey && !p.key_code ? el('p', { class: 'share-muted', text: t('share.no_key_note', { name: p.name }) }) : null;
+  if (confirmKey) {
+    confirmKey.addEventListener('click', () => {
+      error.hidden = true;
+      const go = el('button', { class: 'btn btn-primary', text: t('share.codes_match'), attrs: { type: 'button' } });
+      const keep = el('button', { class: 'btn', text: t('share.cancel'), attrs: { type: 'button' } });
+      keep.addEventListener('click', () => { keyBox.hidden = true; confirmKey.focus(); });
+      go.addEventListener('click', async () => {
+        go.disabled = true;
+        try {
+          const status = await ctx.invoke('share_confirm_key', { doc: ctx.doc(), actor: p.actor, code: p.key_code });
+          if (status) statusArrived({ doc: ctx.doc(), status });
+          ctx.toast(t('share.key_confirmed', { name: p.name }));
+          Object.assign(s, status || {});
+          keyBox.hidden = true;
+        } catch (e) {
+          error.textContent = String(e);
+          error.hidden = false;
+        }
+        go.disabled = false;
+      });
+      keyBox.replaceChildren(
+        el('p', { class: 'modal-message', text: t('share.confirm_key_message', { name: p.name, code: p.key_code }) }),
+        el('div', { class: 'modal-actions' }, keep, go),
+      );
+      keyBox.hidden = false;
+      go.focus();
+    });
+  }
+  // A name known only from their heartbeat, not yet signed by them.
+  const unconfirmed = !p.me && !p.name_confirmed ? el('p', { class: 'share-muted', text: t('share.name_unconfirmed', { name: p.name }) }) : null;
+  return el('div', { class: 'share-role-row' }, el('label', { class: 'share-line-label', text: t('share.may_change'), attrs: { for: id } }), select, set, remove, confirmKey, cats, first, confirmRemove, keyBox, noKey, unconfirmed);
 }
 
 // ---------------------------------------------------------------------------

@@ -82,7 +82,10 @@ button {
   font: inherit;
 }
 
-:focus-visible {
+:focus-visible,
+/* A dialog starts with a button focused, which Enter presses: show which, even
+   when the dialog was opened with the mouse. */
+.modal-actions .btn:focus {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
@@ -210,6 +213,26 @@ button {
   color: var(--text);
   background: var(--bg);
   border-color: var(--border);
+}
+
+/* A category or account in a tab of its own: beside its budget's tab, and
+   plainer. */
+.doc-tab.is-view {
+  max-width: 180px;
+}
+
+.doc-tab.is-view .doc-tab-btn {
+  padding-left: 8px;
+}
+
+.doc-tab.is-view:not(.is-active, .drop-before)::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 8px;
+  bottom: 7px;
+  width: 1px;
+  background: var(--border);
 }
 
 .doc-tab-btn {
@@ -1200,6 +1223,12 @@ table.grid {
 .modal-message {
   margin: 0;
   color: var(--text-muted);
+}
+
+/* A question's list of files: one to a line. */
+.modal-lines {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
 }
 
 .modal-field {
