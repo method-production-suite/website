@@ -59,7 +59,7 @@ source = "screepub"
 # 2026-11-21: the launch film, its poster and share card (five files) were copied in by hand
 # from method-reader 1b978c2 (#167), the copy edits from d19f9d0 (#168) and the slider labels from 28d97a0 (#169), ahead of the next
 # tag. The next tag sync brings them anyway.
-source_ref = "tag:v1.2.2"
+source_ref = "tag:v1.3.0"
 accent = ["#7052BA", "#B49CF0"]
 
 [[app]]
